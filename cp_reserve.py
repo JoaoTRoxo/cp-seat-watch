@@ -356,8 +356,9 @@ PASS_HINTS = ("rail green pass", "green rail pass", "passe ferroviario verde",
               "passe ferroviário verde", "passe ferrov. verde")
 
 
-NO_SEATS = re.compile(r"not enough seats|WS:RES:116|lugares (suficientes|dispon)",
-                      re.IGNORECASE)
+# Both seen from POST /sale (HTTP 500) on a full IC on 2026-11-15.
+NO_SEATS = re.compile(r"not enough seats|no seats available|WS:RES:11[46]"
+                      r"|sem lugares|lugares (suficientes|dispon)", re.IGNORECASE)
 
 
 def amount(value: str | None) -> float | None:

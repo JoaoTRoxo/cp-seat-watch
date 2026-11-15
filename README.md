@@ -202,10 +202,11 @@ weekday filter. They never touch cp.pt.
   `/confirm`). It copies what the website's checkout code sends for a €0
   sale and passes against the fake CP, but the first real `--reserve` is the
   real test.
-- **Full trains:** CP refuses the cart with HTTP 500 "There are not enough
-  seats available for the complete request" (`WS:RES:116`), seen on
-  2026-11-15. That, and any 4xx, counts as "full, keep trying". Other 5xx
-  replies count as errors.
+- **Full trains:** CP refuses the cart with HTTP 500, worded either "There
+  are not enough seats available for the complete request" (`WS:RES:116`) or
+  "There are no seats available in the class you selected" (`WS:RES:114`).
+  Both were seen on 2026-11-15. Those, and any 4xx except 429, count as "full,
+  keep trying". Other 5xx replies and 429 count as errors.
 
 ## Notes
 

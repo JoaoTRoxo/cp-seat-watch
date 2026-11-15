@@ -71,6 +71,9 @@ class FakeCP:
                     "description": "Attention\nThere are not enough seats available "
                                    "for the complete request\nWS:RES:9XX|116"}],
                     "message": "Reservation system error; WS:RES:116"}
+            if self.mode_sale == "full_class":  # CP's other wording, same day
+                return 500, {"message": "There are no seats available in the "
+                                        "class you selected"}
             if self.mode_sale == "full400":
                 return 400, {"messages": [{"code": "E123",
                                            "description": "Sem lugares disponíveis"}]}
@@ -303,6 +306,14 @@ class ReserveFlow(Base):
         self.assertEqual(res.status, "dry_run")
         self.assertFalse(any(p.endswith("/confirm") for p in self.fake.paths()))
         self.assertEqual(len(self.fake.paths("DELETE")), 1)
+
+    def test_every_full_train_wording_is_no_seat(self):
+        for mode in ("full", "full_class", "full400"):
+            self.fake.mode_sale = mode
+            res = cp_reserve.Reserver(self.fe, self.cfg, cp=self.search,
+                                      auth=self.auth()).reserve(
+                make_trip(self.dep), self.dep.date())
+            self.assertEqual(res.status, "no_seat", mode)
 
     def test_server_error_is_an_error_not_a_full_train(self):
         self.fake.mode_sale = "error500"
