@@ -509,9 +509,11 @@ class Watcher:
                 self.state["auth_alerted"] = datetime.now().isoformat(timespec="seconds")
                 self._send("🔑 <b>CP login expired — can't auto-reserve</b>\n"
                            f"{self._trip_line(row)}\n\n"
-                           "Run <code>python3 cp_reserve.py --login</code> on the "
-                           "watcher machine (or set CP_USER/CP_PASS). Book by hand "
-                           f"meanwhile: {link}")
+                           "CP ends logins after 30 minutes. Run "
+                           "<code>python3 cp_reserve.py --login</code> on the "
+                           "watcher machine (add <code>--remember</code> to let it "
+                           "log in again by itself). Book by hand meanwhile: "
+                           f"{link}")
             return
 
         # not_free / error: something real went wrong — limited retries
