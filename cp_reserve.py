@@ -478,7 +478,7 @@ class Reserver:
                 return Result("auth", str(e))
             # CP answers a full train with HTTP 500 "There are not enough seats
             # available for the complete request" (WS:RES:116), seen 2026-11-15.
-            if NO_SEATS.search(e.body or "") or e.code < 500:
+            if NO_SEATS.search(e.body or "") or (e.code < 500 and e.code != 429):
                 return Result("no_seat", api_message(e.body) or str(e))
             return Result("error", str(e))
         except Exception as e:  # noqa: BLE001
