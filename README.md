@@ -144,22 +144,22 @@ On each poll, while a matching train is inside the 24 h window:
 | pass refused / API error | cart cancelled, "⚠️ Auto-reserve failed" with the reason; gives up after 3 of these |
 | login expired | one "🔑 CP login expired" message with the manual booking link |
 
-**Sessions.** `session.json` (mode 600) holds the access and refresh tokens.
-Keycloak drops a session after about 25 minutes of inactivity, so the watcher
-refreshes the token in the background, even outside active hours. The login
-then lasts as long as CP's maximum session length allows. When it does end,
-run `python3 cp_reserve.py --login` again; the running watcher picks up the new
-session without a restart. For fully unattended use, put your credentials in
-an env file the service reads, and it logs in again on its own:
+**Sessions.** CP ends every login **30 minutes** after you sign in.
+Refreshing the token doesn't extend it (seen on 2026-11-15: the last refresh
+came back with 1 second left). `session.json` (mode 600) holds the current
+tokens, and a running watcher picks up a new `--login` without a restart. To
+run longer than 30 minutes unattended, let it log in again by itself:
 
 ```bash
-# ~/.config/cp-seat-watch.env, chmod 600
-CP_USER=you@example.com
-CP_PASS=…
+python3 cp_reserve.py --login --remember   # also saves the password
+python3 cp_reserve.py --forget             # deletes it
 ```
 
-That puts your CP password on disk in plain text. Decide whether that's worth
-it for you.
+`--remember` saves your email and password **in plain text** to
+`~/.config/cp-seat-watch/credentials.json` (mode 600, only your user can read
+it). `CP_USER`/`CP_PASS` environment variables work the same way. Decide
+whether that's worth it for you; without it, the watcher messages you when
+the session ends and waits for a new `--login`.
 
 ## Run it
 

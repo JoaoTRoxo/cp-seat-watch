@@ -180,7 +180,9 @@ class Base(unittest.TestCase):
         self.srv = serve(self.fake)
         url = f"http://127.0.0.1:{self.srv.server_port}"
         self._saved = (cp_reserve.TOKEN_URL, cp_reserve.USERINFO_URL,
-                       cp_reserve.SESSION, cp_reserve.BASE_DIR)
+                       cp_reserve.SESSION, cp_reserve.BASE_DIR,
+                       cp_reserve.CREDENTIALS)
+        cp_reserve.CREDENTIALS = self.tmp / "credentials.json"  # never the real one
         cp_reserve.TOKEN_URL = url + "/token"
         cp_reserve.USERINFO_URL = url + "/userinfo"
         cp_reserve.SESSION = self.tmp / "session.json"
@@ -214,7 +216,8 @@ class Base(unittest.TestCase):
         self.srv.shutdown()
         self.srv.server_close()
         (cp_reserve.TOKEN_URL, cp_reserve.USERINFO_URL,
-         cp_reserve.SESSION, cp_reserve.BASE_DIR) = self._saved
+         cp_reserve.SESSION, cp_reserve.BASE_DIR,
+         cp_reserve.CREDENTIALS) = self._saved
         for k, v in self.environ.items():
             if v is not None:
                 cp_reserve.os.environ[k] = v
@@ -372,6 +375,26 @@ class Sessions(Base):
         finally:
             del cp_reserve.os.environ["CP_USER"], cp_reserve.os.environ["CP_PASS"]
         self.assertEqual(called, ["me@example.com"])
+
+    def test_dead_session_relogs_from_saved_file(self):
+        self.write_session(age=4000)
+        self.fake.refresh_ok = False
+        cp_reserve.CREDENTIALS.write_text(json.dumps(
+            {"user": "me@example.com", "password": "x"}))
+        a = self.auth()
+        seen = []
+
+        def fake_login(user, pw):
+            seen.append((user, pw))
+            a.tokens = {"access_token": "AT4", "refresh_token": "RT4",
+                        "expires_in": 300, "refresh_expires_in": 1800,
+                        "obtained_at": int(time.time())}
+            a.save()
+            return a.tokens
+
+        a.login = fake_login
+        self.assertEqual(a.access_token(), "AT4")
+        self.assertEqual(seen, [("me@example.com", "x")])
 
     def test_keepalive_refreshes_before_idle_timeout(self):
         a = self.auth()

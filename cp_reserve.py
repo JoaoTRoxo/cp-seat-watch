@@ -46,6 +46,10 @@ from cp_watch import BASE_DIR, CP, UA, Watcher, departure_dt, fe_config, log, \
     service_of, train_number
 
 SESSION = BASE_DIR / "session.json"
+# Optional saved login (`--login --remember`). CP ends every session 30 minutes
+# after sign-in, refresh or not, so unattended runs must log in again.
+CREDENTIALS = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+               / "cp-seat-watch" / "credentials.json")
 
 ISSUER = "https://login.cp.pt/realms/cpclients"
 AUTH_URL = f"{ISSUER}/protocol/openid-connect/auth"
@@ -211,16 +215,17 @@ class Auth:
         self.save()
         return t
 
-    def login_from_env(self) -> bool:
-        user, pw = os.environ.get("CP_USER"), os.environ.get("CP_PASS")
-        if not (user and pw):
+    def relogin(self) -> bool:
+        """Log in again from CP_USER/CP_PASS or the --remember file."""
+        creds = saved_credentials()
+        if not creds:
             return False
         try:
-            self.login(user, pw)
-            log("logged in again with CP_USER/CP_PASS")
+            self.login(*creds)
+            log("session ended; logged in again with the saved credentials")
             return True
         except Exception as e:  # noqa: BLE001
-            log(f"re-login with CP_USER/CP_PASS failed: {e}")
+            log(f"re-login with the saved credentials failed: {e}")
             return False
 
     def refresh(self) -> bool:
@@ -254,16 +259,16 @@ class Auth:
     def access_token(self) -> str:
         self._reload_if_changed()
         if not self.tokens.get("access_token"):
-            if not self.login_from_env():
+            if not self.relogin():
                 raise LoginError("not logged in — run `python3 cp_reserve.py --login`")
         if self._age() > int(self.tokens.get("expires_in", 300)) - 30:
-            if not (self.refresh() or self.login_from_env()):
+            if not (self.refresh() or self.relogin()):
                 raise LoginError("session expired — run `python3 cp_reserve.py --login`")
         return self.tokens["access_token"]
 
     def keepalive(self) -> bool:
-        """Refresh before Keycloak's idle timeout (~25 min) ends the session, so a
-        login survives as long as the server's max session length allows."""
+        """Refresh before Keycloak's idle timeout, and log in again (if
+        credentials are saved) once CP's 30-minute session cap ends it."""
         self._reload_if_changed()
         if not self.tokens.get("refresh_token"):
             return False
@@ -273,7 +278,7 @@ class Auth:
         if self._age() < idle / 2:
             return True
         if self._age() >= idle - 30:  # already dead
-            return self.login_from_env()
+            return self.relogin()
         return self.refresh()
 
     def claims(self) -> dict:
@@ -565,18 +570,45 @@ class Reserver:
 # cli
 # --------------------------------------------------------------------------- #
 
-def cmd_login() -> None:
+def saved_credentials() -> tuple[str, str] | None:
+    user, pw = os.environ.get("CP_USER"), os.environ.get("CP_PASS")
+    if user and pw:
+        return user, pw
+    try:
+        d = json.loads(CREDENTIALS.read_text())
+    except Exception:  # noqa: BLE001
+        return None
+    if d.get("user") and d.get("password"):
+        return d["user"], d["password"]
+    return None
+
+
+def cmd_login(remember: bool = False) -> None:
     print("CP login (same credentials as cp.pt / myCP)")
+    if remember:
+        print(f"  --remember: after a successful login your password is saved in "
+              f"plain text to\n  {CREDENTIALS} (only your user can read it), so "
+              "the watcher can\n  log in again every 30 minutes. Ctrl-C to cancel.")
     user = os.environ.get("CP_USER") or input("  email or CP card number: ").strip()
     pw = os.environ.get("CP_PASS") or getpass.getpass("  password: ")
     try:
         t = Auth().login(user, pw)
     except LoginError as e:
         raise SystemExit(f"login failed: {e}")
-    print(f"  ok — access token valid {t.get('expires_in', '?')}s, "
-          f"refresh token {'present' if t.get('refresh_token') else 'MISSING'} "
-          f"(idle limit {t.get('refresh_expires_in', '?')}s; the watcher keeps it "
-          "alive)")
+    print(f"  ok — logged in; CP ends this session after 30 minutes "
+          f"(refresh window now {t.get('refresh_expires_in', '?')}s)")
+    if remember:
+        CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(CREDENTIALS.parent, 0o700)
+        fd = os.open(CREDENTIALS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"user": user, "password": pw}, f)
+        os.chmod(CREDENTIALS, 0o600)
+        print(f"  saved — the watcher will log in again on its own. "
+              f"Remove with: python3 cp_reserve.py --forget")
+    elif not saved_credentials():
+        print("  note: nothing saved, so unattended runs stop when the session "
+              "ends.\n  Use --login --remember to let it log in again by itself.")
 
 
 def pick_trip(r: Reserver, args) -> tuple[date, dict]:
@@ -606,6 +638,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Reserve a CP train (Green Rail Pass)")
     ap.add_argument("-c", "--config", default=str(BASE_DIR / "config.json"))
     ap.add_argument("--login", action="store_true")
+    ap.add_argument("--remember", action="store_true",
+                    help="with --login: save the password so it can log in again")
+    ap.add_argument("--forget", action="store_true",
+                    help="delete the saved password")
     ap.add_argument("--whoami", action="store_true")
     ap.add_argument("--probe", action="store_true",
                     help="build the cart and apply the pass, then cancel it")
@@ -617,7 +653,11 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.login:
-        cmd_login()
+        cmd_login(args.remember)
+        return
+    if args.forget:
+        CREDENTIALS.unlink(missing_ok=True)
+        print(f"removed {CREDENTIALS}")
         return
 
     cfg = json.loads(Path(args.config).read_text())
