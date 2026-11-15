@@ -1,0 +1,26 @@
+# systemd *user* unit — no sudo needed.
+#   cp cp-seat-watch.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now cp-seat-watch
+#   journalctl --user -u cp-seat-watch -f
+# `loginctl enable-linger $USER` keeps it running while you're logged out.
+# Paths assume the repo lives at ~/cp-seat-watch.
+
+[Unit]
+Description=CP seat watcher (cp.pt)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/cp-seat-watch
+ExecStart=/usr/bin/python3 -u %h/cp-seat-watch/cp_watch.py
+# Optional, for unattended re-login when CP ends the session (chmod 600):
+#   CP_USER=you@example.com
+#   CP_PASS=...
+EnvironmentFile=-%h/.config/cp-seat-watch.env
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

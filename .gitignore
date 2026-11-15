@@ -1,0 +1,11 @@
+# personal data and secrets
+config.json
+session.json
+session.tmp
+*.env
+# runtime output
+state.json
+state.tmp
+probe.json
+confirmed.json
+__pycache__/

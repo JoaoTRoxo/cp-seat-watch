@@ -1,0 +1,47 @@
+{
+  "journey": {
+    "origin": "Lisboa Oriente",
+    "destination": "Coimbra-B",
+    "dates": {
+      "mode": "next_days",
+      "days": 2
+    },
+    "weekdays": [],
+    "time_window": [
+      "15:30",
+      "15:50"
+    ],
+    "services": [
+      "IC"
+    ],
+    "train": [
+      "523"
+    ],
+    "green_pass": true,
+    "travel_class": 2,
+    "passengers": 1
+  },
+  "auto_reserve": false,
+  "cp_card": "0000000000",
+  "passenger": {
+    "name": "",
+    "id_type": "CC",
+    "id_designation": "Cartão de Cidadão",
+    "id_number": "",
+    "mobile": ""
+  },
+  "poll": {
+    "interval_seconds": 60,
+    "jitter_seconds": 15,
+    "active_hours": [
+      "06:30",
+      "23:30"
+    ]
+  },
+  "telegram": {
+    "bot_token": "",
+    "chat_id": ""
+  },
+  "language": "en",
+  "state_file": "state.json"
+}
