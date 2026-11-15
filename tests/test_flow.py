@@ -65,7 +65,13 @@ class FakeCP:
                 return 401, {"error": "invalid_token"}
             return 200, {"email": "me@example.com", "name": "Me"}
         if method == "POST" and path == "/sale":
-            if self.mode_sale == "full":
+            if self.mode_sale == "full":  # what CP really sends (2026-11-15)
+                return 500, {"messages": [{
+                    "code": "WS:RES:9XX|116",
+                    "description": "Attention\nThere are not enough seats available "
+                                   "for the complete request\nWS:RES:9XX|116"}],
+                    "message": "Reservation system error; WS:RES:116"}
+            if self.mode_sale == "full400":
                 return 400, {"messages": [{"code": "E123",
                                            "description": "Sem lugares disponíveis"}]}
             if self.mode_sale == "error500":
@@ -265,7 +271,7 @@ class ReserveFlow(Base):
             w.check()
         self.assertEqual(self.fake.paths("POST").count("/sale"), 5)
         self.assertEqual(len(self.sent), 1)  # one "train full — watching" note
-        self.assertIn("Sem lugares", self.sent[0])
+        self.assertIn("not enough seats", self.sent[0])
         # a seat frees up
         self.fake.mode_sale = "ok"
         w.check()

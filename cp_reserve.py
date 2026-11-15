@@ -356,6 +356,10 @@ PASS_HINTS = ("rail green pass", "green rail pass", "passe ferroviario verde",
               "passe ferroviário verde", "passe ferrov. verde")
 
 
+NO_SEATS = re.compile(r"not enough seats|WS:RES:116|lugares (suficientes|dispon)",
+                      re.IGNORECASE)
+
+
 def amount(value: str | None) -> float | None:
     if not value:
         return None
@@ -472,9 +476,11 @@ class Reserver:
             if e.code in (401, 403):
                 self._account = None
                 return Result("auth", str(e))
-            if e.code >= 500:
-                return Result("error", str(e))
-            return Result("no_seat", api_message(e.body) or str(e))
+            # CP answers a full train with HTTP 500 "There are not enough seats
+            # available for the complete request" (WS:RES:116), seen 2026-11-15.
+            if NO_SEATS.search(e.body or "") or e.code < 500:
+                return Result("no_seat", api_message(e.body) or str(e))
+            return Result("error", str(e))
         except Exception as e:  # noqa: BLE001
             return Result("error", f"POST /sale failed: {e}")
 
