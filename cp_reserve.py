@@ -17,7 +17,8 @@ Commands:
     --date YYYY-MM-DD, --departure HH:MM, --train N pick the train; by default
     it's the next departure that matches config.json.
 
-Exit codes: 0 booked / probe ok, 2 train full, 3 not logged in, 1 anything else.
+Exit codes: 0 booked / probe ok, 2 train full, 3 not logged in,
+4 you already hold a reservation on that train, 1 anything else.
 
 cp_watch.py imports this module (Reserver) when "auto_reserve" is on.
 """
@@ -366,6 +367,11 @@ NO_SEATS = re.compile(r"not enough seats|no seats available|WS:RES:11[46]"
                       r"|sem lugares|lugares (suficientes|dispon)", re.IGNORECASE)
 
 
+# Applying the pass when you already hold a reservation on that train
+# (HTTP 500 from PUT /sale/{id}/items, seen 2026-11-15). Final for that day.
+ALREADY_BOOKED = re.compile(r"already booked this train|SIV:BSC:5151", re.IGNORECASE)
+
+
 def amount(value: str | None) -> float | None:
     if not value:
         return None
@@ -409,7 +415,8 @@ def summarise(sale: dict) -> None:
 
 @dataclass
 class Result:
-    status: str  # confirmed | dry_run | no_seat | not_free | auth | error
+    # confirmed | dry_run | no_seat | not_free | already_booked | auth | error
+    status: str
     message: str
     reference: str = ""
     seat: str = ""
@@ -556,6 +563,10 @@ class Reserver:
             out = self.tk.call("PUT", f"/sale/{sale_id}/confirm", None, client_id)
         except LoginError as e:
             return bail("auth", str(e))
+        except APIError as e:
+            if ALREADY_BOOKED.search(e.body or ""):
+                return bail("already_booked", api_message(e.body))
+            return bail("error", str(e))
         except Exception as e:  # noqa: BLE001
             return bail("error", str(e))
 
@@ -686,7 +697,8 @@ def main() -> None:
     print(f"\n{res.status.upper()}: {res.message}")
     if res.status == "confirmed":
         print("Reservation is in myCP → My trips.")
-    sys.exit({"confirmed": 0, "dry_run": 0, "no_seat": 2, "auth": 3}.get(res.status, 1))
+    sys.exit({"confirmed": 0, "dry_run": 0, "no_seat": 2, "auth": 3,
+              "already_booked": 4}.get(res.status, 1))
 
 
 if __name__ == "__main__":

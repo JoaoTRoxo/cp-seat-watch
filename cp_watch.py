@@ -493,6 +493,16 @@ class Watcher:
                        "It's in myCP → My trips.")
             return
 
+        if res.status == "already_booked":
+            # You hold a reservation on this train already (booked elsewhere).
+            st["reserved"] = True
+            st["reference"] = "booked elsewhere"
+            self.state["reserved_days"][row["date"].isoformat()] = row["key"]
+            self._send(f"ℹ️ <b>You already have this train</b>\n{self._trip_line(row)}\n"
+                       f"CP said: {html.escape(res.message[:200])}\n"
+                       "Not trying again for this day.", silent=True)
+            return
+
         if res.status == "no_seat":
             # The search says bookable but CP wouldn't build a cart: the train
             # is full. Keep trying every poll; tell the user once.

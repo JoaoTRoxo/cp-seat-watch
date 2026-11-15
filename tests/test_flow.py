@@ -33,6 +33,7 @@ class FakeCP:
         self.calls: list[tuple[str, str, dict | None]] = []
         self.mode_sale = "ok"        # ok | full | error500
         self.offer_pass = True
+        self.already_booked = False
         self.pass_works = True
         self.refresh_ok = True
         self.userinfo_ok = True
@@ -90,6 +91,9 @@ class FakeCP:
             if method == "GET" and tail == "items/available":
                 return 200, ([{"code": "302", "designation": "Passe Ferrov. Verde"}]
                              if self.offer_pass else [])
+            if method == "PUT" and tail == "items" and self.already_booked:
+                return 500, {"message": "You have already booked this train on "
+                                        "the selected date\nSIV:BSC:5151"}
             if method == "PUT" and tail == "items":
                 return 200, self.sale(sid, "€ 0,00" if self.pass_works else "€ 22,20")
             if method == "PUT" and tail in ("passengers", "client"):
@@ -292,6 +296,17 @@ class ReserveFlow(Base):
                          cp_watch.MAX_RESERVE_ERRORS)
         self.assertEqual(len(self.fake.paths("DELETE")), cp_watch.MAX_RESERVE_ERRORS)
         self.assertIn("Giving up", self.sent[-1])
+        self.assertNotIn("/confirm", " ".join(self.fake.paths()))
+
+    def test_already_booked_elsewhere_stops_for_the_day(self):
+        self.fake.already_booked = True
+        w = self.watcher()
+        for _ in range(4):
+            w.check()
+        self.assertEqual(self.fake.paths("POST").count("/sale"), 1)
+        self.assertEqual(len(self.fake.paths("DELETE")), 1)  # seat handed back
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("already have this train", self.sent[0])
         self.assertNotIn("/confirm", " ".join(self.fake.paths()))
 
     def test_pass_refused_cancels(self):

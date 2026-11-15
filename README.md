@@ -141,8 +141,9 @@ On each poll, while a matching train is inside the 24 h window:
 |---|---|
 | cart built, pass makes it €0 | confirmed. "✅ Seat reserved" with carriage/seat and reference; no more tries for that day |
 | cart refused (train full) | one silent "⏳ Train full — watching", then it retries every poll until a seat frees up |
+| you already hold a reservation on that train | cart cancelled, one quiet "ℹ️ You already have this train"; stops for that day |
 | pass refused / API error | cart cancelled, "⚠️ Auto-reserve failed" with the reason; gives up after 3 of these |
-| login expired | one "🔑 CP login expired" message with the manual booking link |
+| login expired, nothing saved | one "🔑 CP login expired" message with the manual booking link; resumes after a new `--login` |
 
 **Sessions.** CP ends every login **30 minutes** after you sign in.
 Refreshing the token doesn't extend it (seen on 2026-11-15: the last refresh
@@ -198,6 +199,14 @@ weekday filter. They never touch cp.pt.
   allocation, and the pass discount. `--probe` on 2026-11-10 built a cart for
   IC 521 and got carriage 21 seat 67; applying the pass with the CP card
   brought it to **€0,00** ("Passe Ferrov. Verde").
+- **Catching freed seats works.** On 2026-11-15, IC 620 (Coimbra-B 18:56 →
+  Santa Apolónia) was sold out. A dry run sending the cart request every ~7 s
+  got a seat 8 times between 15:17 and 15:46, starting five minutes in. Some
+  of those were probably the same seat, released and caught again. Each time
+  the cart was built with a seat. The pass step then said "You have already
+  booked this train on the selected date" (`SIV:BSC:5151`), because the
+  traveller had booked by phone meanwhile, and the cart was cancelled. Logging
+  in again by itself with `--remember` also worked when CP ended the session.
 - **Not yet run against the real CP:** the final confirm (`/client` then
   `/confirm`). It copies what the website's checkout code sends for a €0
   sale and passes against the fake CP, but the first real `--reserve` is the
