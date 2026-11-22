@@ -545,8 +545,8 @@ class Watcher:
     # -- loop -------------------------------------------------------------- #
 
     def run(self) -> None:
-        interval = max(20, int(self.poll.get("interval_seconds", 60)))
-        jitter = max(0, int(self.poll.get("jitter_seconds", 15)))
+        interval = max(7, int(self.poll.get("interval_seconds", 7)))
+        jitter = max(0, int(self.poll.get("jitter_seconds", 1)))
         hours = self.poll.get("active_hours") or ["00:00", "23:59"]
 
         self.describe(announce=True)

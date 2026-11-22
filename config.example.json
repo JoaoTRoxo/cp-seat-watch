@@ -31,8 +31,8 @@
     "mobile": ""
   },
   "poll": {
-    "interval_seconds": 60,
-    "jitter_seconds": 15,
+    "interval_seconds": 7,
+    "jitter_seconds": 1,
     "active_hours": [
       "06:30",
       "23:30"
