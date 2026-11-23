@@ -1,9 +1,11 @@
 # systemd *user* unit — no sudo needed.
+#   make build
 #   cp cp-seat-watch.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now cp-seat-watch
 #   journalctl --user -u cp-seat-watch -f
 # `loginctl enable-linger $USER` keeps it running while you're logged out.
+# On NixOS, prefer packaging/nix/service.nix instead.
 # Paths assume the repo lives at ~/cp-seat-watch.
 
 [Unit]
@@ -14,13 +16,21 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/cp-seat-watch
-ExecStart=/usr/bin/python3 -u %h/cp-seat-watch/cp_watch.py
-# Optional, for unattended re-login when CP ends the session (chmod 600):
+Environment=GOMAXPROCS=1
+Environment=GOGC=25
+Environment=GOMEMLIMIT=12MiB
+ExecStart=%h/cp-seat-watch/cp-seat-watch --stateless --quiet
+# Optional, for secrets & unattended re-login (chmod 600):
 #   CP_USER=you@example.com
 #   CP_PASS=...
+#   CP_TELEGRAM_BOT_TOKEN=...
+#   CP_TELEGRAM_CHAT_ID=...
+#   CP_CARD=...
 EnvironmentFile=-%h/.config/cp-seat-watch.env
 Restart=always
 RestartSec=30
+MemoryMax=32M
+NoNewPrivileges=true
 
 [Install]
 WantedBy=default.target

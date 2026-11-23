@@ -1,3 +1,5 @@
+# build output
+/cp-seat-watch
 # personal data and secrets
 config.json
 session.json
@@ -6,6 +8,7 @@ session.tmp
 # runtime output
 state.json
 state.tmp
+bot-state.json
+bot-state.json.tmp
 probe.json
 confirmed.json
-__pycache__/

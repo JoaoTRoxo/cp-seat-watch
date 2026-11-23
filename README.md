@@ -4,13 +4,82 @@ Watches a sold-out CP train and pings Telegram the second a seat opens, with a
 link straight to that train's booking page. With a Green Rail Pass it can book
 the free reservation for you.
 
+Written in Go using only the standard library (zero external dependencies,
+single binary).
+
 ```
-$ python3 cp_watch.py --check
+$ ./cp-seat-watch check
 2026-11-15  (1 trains in window)
   ✅ 15:39→17:33 IC    523 €22.20
 
 2026-11-16  (1 trains in window)
   ⏳ 15:39→17:33 IC    523 €22.20  pass window opens 15 Nov 15:39
+```
+
+## Build
+
+```bash
+make build
+# equivalent to:
+# CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o cp-seat-watch .
+```
+
+This produces a ~7 MB fully static binary (`x86_64-v1` safe).
+
+## Modes & environment overrides
+
+- `--stateless` keeps alert state and session tokens strictly in memory with
+  **zero disk writes** (no `state.json`, `session.json`, `confirmed.json`, or
+  `probe.json`). Pair with `CP_USER`/`CP_PASS` for unattended auto-reserve.
+- `--quiet` (`-q`) suppresses routine stdout/journald logs when updates go
+  through Telegram. Use `--verbose` (`-v`) to log every poll cycle.
+- `--state-dir PATH` (or `$STATE_DIRECTORY`) stores runtime files separately
+  from a read-only `config.json`.
+- Secret/personal fields can be injected via environment variables instead of
+  `config.json`: `CP_TELEGRAM_BOT_TOKEN`, `CP_TELEGRAM_CHAT_ID`, `CP_CARD`,
+  `CP_PASSENGER_NAME`, `CP_PASSENGER_ID_TYPE`, `CP_PASSENGER_ID_DESIGNATION`,
+  `CP_PASSENGER_ID`, `CP_PASSENGER_MOBILE`, `CP_USER`, `CP_PASS`.
+
+## NixOS module
+
+`packaging/nix/` provides `package.nix` (`buildGoModule`, `vendorHash = null`)
+and `service.nix` (`services.cp-seat-watch`), designed to be imported as a
+`flake = false` input:
+
+```nix
+# flake.nix input:
+cp-seat-watch = {
+  url = "git+ssh://git@github.com/<you>/cp-seat-watch.git?ref=main";
+  flake = false;
+};
+
+# profile module:
+{ config, inputs, ... }:
+{
+  imports = [ "${inputs.cp-seat-watch}/packaging/nix/service.nix" ];
+  system.extraDependencies = [ inputs.cp-seat-watch ];
+
+  services.cp-seat-watch = {
+    enable = true;
+    # mode = "bot" by default: starts idle and waits for Telegram commands
+    # (/trains, /route, /swap, /watch, /status, /pause, /resume, /stop).
+    environmentFile = config.age.secrets.cp-seat-watch.path;
+    settings = {
+      journey = {
+        origin = "Coimbra-B";
+        destination = "Lisboa Santa Apolonia";
+        green_pass = true;
+        travel_class = 2;
+        passengers = 1;
+      };
+      poll = {
+        interval_seconds = 7;
+        jitter_seconds = 1;
+        active_hours = [ "06:30" "23:30" ];
+      };
+    };
+  };
+}
 ```
 
 ## What it does and doesn't do
@@ -102,32 +171,33 @@ cp config.example.json config.json
 ```
 
 With a pass, `next_days: 2` is enough: only today and tomorrow can be inside
-the 24 h window. Not sure of a station name? Run `python3 cp_watch.py --stations porto`.
+the 24 h window. Not sure of a station name? Run `./cp-seat-watch stations porto`.
 
 ### 3. Test
 
 ```bash
-python3 cp_watch.py --test-telegram
-python3 cp_watch.py --check     # table of your trains + current availability
+./cp-seat-watch test-telegram
+./cp-seat-watch check     # table of your trains + current availability
 ```
 
 ## Auto-reserve (Green Rail Pass)
 
-`cp_reserve.py` logs in the way the website does (authorization code + PKCE; CP
+`cp-seat-watch` logs in the way the website does (authorization code + PKCE; CP
 has no password grant). It then runs the website's own checkout for a €0 sale:
 cart → traveller → Green Rail Pass discount (your `cp_card`) → buyer details →
 confirm.
 
 ```bash
-python3 cp_reserve.py --login      # prompts once; password is never stored
-python3 cp_reserve.py --whoami     # sanity check what CP returns
-python3 cp_reserve.py --probe      # builds the cart, applies the pass, then cancels
-python3 cp_reserve.py --reserve    # same, but confirms the €0 reservation
+./cp-seat-watch login      # prompts once; password is never stored
+./cp-seat-watch whoami     # sanity check what CP returns
+./cp-seat-watch probe      # builds the cart, applies the pass, then cancels
+./cp-seat-watch reserve    # same, but confirms the €0 reservation
 ```
 
-Both pick the next departure that matches `config.json`; use `--date`,
-`--departure HH:MM` or `--train N` to choose another one. `--probe` writes
-`probe.json` and never books anything.
+Both `probe` and `reserve` pick the next departure that matches `config.json`;
+use `--date`, `--departure HH:MM` or `--train N` to choose another one. `probe`
+writes `probe.json` and never books anything. Exit codes: `0` booked / probe ok,
+`2` train full, `3` not logged in, `4` already booked, `1` anything else.
 
 Then turn it on in the watcher:
 
@@ -143,34 +213,35 @@ On each poll, while a matching train is inside the 24 h window:
 | cart refused (train full) | one silent "⏳ Train full — watching", then it retries every poll until a seat frees up |
 | you already hold a reservation on that train | cart cancelled, one quiet "ℹ️ You already have this train"; stops for that day |
 | pass refused / API error | cart cancelled, "⚠️ Auto-reserve failed" with the reason; gives up after 3 of these |
-| login expired, nothing saved | one "🔑 CP login expired" message with the manual booking link; resumes after a new `--login` |
+| login expired, nothing saved | one "🔑 CP login expired" message with the manual booking link; resumes after a new `login` |
 
 **Sessions.** CP ends every login **30 minutes** after you sign in.
 Refreshing the token doesn't extend it (seen on 2026-11-15: the last refresh
 came back with 1 second left). `session.json` (mode 600) holds the current
-tokens, and a running watcher picks up a new `--login` without a restart. To
+tokens, and a running watcher picks up a new `login` without a restart. To
 run longer than 30 minutes unattended, let it log in again by itself:
 
 ```bash
-python3 cp_reserve.py --login --remember   # also saves the password
-python3 cp_reserve.py --forget             # deletes it
+./cp-seat-watch login --remember   # also saves the password
+./cp-seat-watch forget             # deletes it
 ```
 
 `--remember` saves your email and password **in plain text** to
 `~/.config/cp-seat-watch/credentials.json` (mode 600, only your user can read
 it). `CP_USER`/`CP_PASS` environment variables work the same way. Decide
 whether that's worth it for you; without it, the watcher messages you when
-the session ends and waits for a new `--login`.
+the session ends and waits for a new `login`.
 
 ## Run it
 
 ```bash
-python3 cp_watch.py             # forever, foreground
+./cp-seat-watch             # forever, foreground (Ctrl-C to stop)
 ```
 
 As a systemd user service (no sudo; survives reboots with lingering on):
 
 ```bash
+go build -o cp-seat-watch .
 mkdir -p ~/.config/systemd/user
 cp cp-seat-watch.service ~/.config/systemd/user/
 systemctl --user daemon-reload
@@ -184,19 +255,19 @@ it's awake.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+go test -v -race ./...
 ```
 
-The tests run the whole booking flow against a fake CP: a local server that
-plays Keycloak and the ticketing API. They cover booking in the website's call
-order, full trains, a refused pass, server errors, token refresh, expired
-sessions, re-login, keepalive, alert de-duplication, the 24 h window and the
-weekday filter. They never touch cp.pt.
+The tests run the whole booking flow against a fake CP: a local `httptest`
+server that plays Keycloak and the ticketing API. They cover booking in the
+website's call order, full trains, a refused pass, server errors, PKCE login
+and consent, token refresh, expired sessions, re-login, keepalive, alert
+de-duplication, the 24 h window and the weekday filter. They never touch cp.pt.
 
 ## What's verified against the real CP, and what isn't
 
 - **Verified:** search and filtering (live), login, cart creation with seat
-  allocation, and the pass discount. `--probe` on 2026-11-10 built a cart for
+  allocation, and the pass discount. `probe` on 2026-11-10 built a cart for
   IC 521 and got carriage 21 seat 67; applying the pass with the CP card
   brought it to **€0,00** ("Passe Ferrov. Verde").
 - **Catching freed seats works.** On 2026-11-15, IC 620 (Coimbra-B 18:56 →
@@ -209,7 +280,7 @@ weekday filter. They never touch cp.pt.
   in again by itself with `--remember` also worked when CP ended the session.
 - **Not yet run against the real CP:** the final confirm (`/client` then
   `/confirm`). It copies what the website's checkout code sends for a €0
-  sale and passes against the fake CP, but the first real `--reserve` is the
+  sale and passes against the fake CP, but the first real `reserve` is the
   real test.
 - **Full trains:** CP refuses the cart with HTTP 500, worded either "There
   are not enough seats available for the complete request" (`WS:RES:116`) or
@@ -221,7 +292,7 @@ weekday filter. They never touch cp.pt.
 
 - **Sales open 60 days ahead** (24 hours for Green Rail Pass reservations).
 - The API keys are the ones cp.pt ships to every visitor in
-  `https://www.cp.pt/fe-config.json`. The script reads them again at startup
+  `https://www.cp.pt/fe-config.json`. The binary reads them again at startup
   and falls back to built-in copies, so it keeps working if they change.
 - The default poll is **7 s**, so a full train gets its cart retried ~500 times
   an hour (a search plus a cart attempt per poll, ~1,000 requests/h). That is
