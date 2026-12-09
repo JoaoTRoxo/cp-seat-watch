@@ -142,11 +142,11 @@ func (c *Config) ApplyDefaults() {
 		c.Passenger.IDDesignation = "Cartão de Cidadão"
 	}
 	if c.Poll.IntervalSeconds == 0 {
-		c.Poll.IntervalSeconds = 7
+		c.Poll.IntervalSeconds = 60
 	}
 	if c.Poll.JitterSeconds == nil {
-		one := 1
-		c.Poll.JitterSeconds = &one
+		five := 5
+		c.Poll.JitterSeconds = &five
 	}
 	if len(c.Poll.ActiveHours) < 2 {
 		c.Poll.ActiveHours = []string{"00:00", "23:59"}

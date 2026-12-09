@@ -19,6 +19,8 @@ buildGoModule {
 
   meta = {
     description = "Watch cp.pt for seats on sold-out trains and auto-reserve Green Rail Pass seats";
+    homepage = "https://github.com/JoaoTRoxo/cp-seat-watch";
+    license = lib.licenses.mit;
     mainProgram = "cp-seat-watch";
     platforms = lib.platforms.linux;
   };

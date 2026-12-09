@@ -7,6 +7,11 @@ the free reservation for you.
 Written in Go using only the standard library (zero external dependencies,
 single binary).
 
+> **Disclaimer:** This is an unofficial, independent personal project and is not
+> affiliated with, endorsed by, or connected to CP – Comboios de Portugal, E.P.E.
+> It interacts with CP's web endpoints at your own risk. Please keep polling
+> intervals reasonable and respect CP's Terms of Service.
+
 ```
 $ ./cp-seat-watch check
 2026-11-15  (1 trains in window)
@@ -49,7 +54,7 @@ and `service.nix` (`services.cp-seat-watch`), designed to be imported as a
 ```nix
 # flake.nix input:
 cp-seat-watch = {
-  url = "git+ssh://git@github.com/<you>/cp-seat-watch.git?ref=main";
+  url = "github:JoaoTRoxo/cp-seat-watch";
   flake = false;
 };
 
@@ -73,8 +78,8 @@ cp-seat-watch = {
         passengers = 1;
       };
       poll = {
-        interval_seconds = 7;
-        jitter_seconds = 1;
+        interval_seconds = 60;
+        jitter_seconds = 5;
         active_hours = [ "06:30" "23:30" ];
       };
     };
@@ -84,10 +89,11 @@ cp-seat-watch = {
 
 ## What it does and doesn't do
 
-**Does:** checks availability every ~7s using the same public `travel-api` the
-cp.pt website uses (one small JSON request per date, no browser), filters to
-your trains, and sends a Telegram message when a trip flips to bookable. It
-only alerts on the change, so you don't get a message on every poll.
+**Does:** checks availability periodically (every 60s by default) using the same
+public `travel-api` the cp.pt website uses (one small JSON request per date, no
+browser), filters to your trains, and sends a Telegram message when a trip flips
+to bookable. It only alerts on the change, so you don't get a message on every
+poll.
 
 **One limit of the public search:** it says whether a train is *on sale*, not
 how many seats are left. CP only finds out if there's a seat when it builds a
@@ -161,9 +167,9 @@ cp config.example.json config.json
     "id_number": "…", "mobile": ""
   },
   "poll": {
-    "interval_seconds": 7,               // retry the cart this often
-    "jitter_seconds": 1,                 // small random spread
-    "active_hours": ["06:30", "23:30"]   // don't hammer the API at night
+    "interval_seconds": 60,              // how often to check / retry
+    "jitter_seconds": 5,                 // small random spread
+    "active_hours": ["06:30", "23:30"]   // don't poll at night
   },
   "telegram": { "bot_token": "123456:AAH...", "chat_id": "123456789" },
   "language": "en"
@@ -291,16 +297,17 @@ de-duplication, the 24 h window and the weekday filter. They never touch cp.pt.
 ## Notes
 
 - **Sales open 60 days ahead** (24 hours for Green Rail Pass reservations).
-- The API keys are the ones cp.pt ships to every visitor in
-  `https://www.cp.pt/fe-config.json`. The binary reads them again at startup
-  and falls back to built-in copies, so it keeps working if they change.
-- The default poll is **7 s**, so a full train gets its cart retried ~500 times
-  an hour (a search plus a cart attempt per poll, ~1,000 requests/h). That is
-  well above what one browser tab does, and CP's terms call that kind of use
-  abusive, so a temporary IP block is possible. It is the rate the author's
-  2026-11-15 dry run used successfully for 30 minutes. Raise
-  `interval_seconds` if you want to be gentler.
+- No CP API keys are embedded in the source code. At startup, the binary fetches
+  the public frontend configuration that cp.pt serves to every visitor at
+  `https://www.cp.pt/fe-config.json`.
+- The default poll is **60 s** (with 5 s jitter). Avoid setting aggressive
+  intervals — rapid polling can overload CP's endpoints and trigger rate limits
+  or temporary IP blocks.
 - `state.json` remembers what it has already alerted about or booked, so a
   restart won't notify you again for the same seat. Past days are pruned.
 - `config.json`, `session.json`, `state.json`, `probe.json` and
   `confirmed.json` hold personal data and are git-ignored.
+
+## License
+
+[MIT](LICENSE)

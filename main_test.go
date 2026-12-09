@@ -154,7 +154,7 @@ func TestLoadExampleConfig(t *testing.T) {
 	if cfg.Journey.TravelClass != 2 || cfg.Journey.Passengers != 1 || !cfg.Journey.GreenPass {
 		t.Fatalf("unexpected defaults/fields: %+v", cfg.Journey)
 	}
-	if cfg.Poll.IntervalSeconds != 7 || *cfg.Poll.JitterSeconds != 1 {
+	if cfg.Poll.IntervalSeconds != 60 || *cfg.Poll.JitterSeconds != 5 {
 		t.Fatalf("unexpected poll: %+v", cfg.Poll)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,15 +26,13 @@ type FEConfig struct {
 	XCCS            string `json:"xccs"`
 }
 
-// FallbackAPI returns built-in copies of cp.pt's public browser keys.
+// FallbackAPI returns cp.pt's default API base URLs. Public browser API keys
+// are fetched at runtime from https://www.cp.pt/fe-config.json rather than
+// embedded in the source code.
 func FallbackAPI() FEConfig {
 	return FEConfig{
 		TravelAPIURL:    "https://api-gateway.cp.pt/cp/services/travel-api",
-		TravelAPIKey:    "ca3923e4-1d3c-424f-a3d0-9554cf3ef859",
 		TicketingAPIURL: "https://api-gateway.cp.pt/cp/services/ticketing-api",
-		TicketingAPIKey: "12547ba7-8c45-45ee-948a-c03cf5be03d1",
-		XCCK:            "1483ea620b920be6328dcf89e808937a",
-		XCCS:            "74bd06d5a2715c64c2f848c5cdb56e6b",
 	}
 }
 
@@ -48,17 +47,17 @@ func FetchFEConfig() FEConfig {
 	req.Header.Set("User-Agent", UA)
 	resp, err := client.Do(req)
 	if err != nil {
-		Log("could not refresh API config (%v); using built-in keys", err)
+		Log("could not fetch API config from cp.pt/fe-config.json (%v)", err)
 		return cfg
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		Log("could not refresh API config (HTTP %d); using built-in keys", resp.StatusCode)
+		Log("could not fetch API config from cp.pt/fe-config.json (HTTP %d)", resp.StatusCode)
 		return cfg
 	}
 	var live FEConfig
 	if err := json.NewDecoder(resp.Body).Decode(&live); err != nil {
-		Log("could not refresh API config (%v); using built-in keys", err)
+		Log("could not parse API config from cp.pt/fe-config.json (%v)", err)
 		return cfg
 	}
 	if live.TravelAPIURL != "" {
@@ -186,11 +185,13 @@ type Searcher interface {
 
 // TravelClient talks to cp.pt's public travel-api (no login required).
 type TravelClient struct {
-	Lang     string
-	Config   FEConfig
-	BaseURL  string
-	Client   *http.Client
-	stations []Station
+	Lang      string
+	Config    FEConfig
+	BaseURL   string
+	Client    *http.Client
+	autoFetch bool
+	mu        sync.Mutex
+	stations  []Station
 }
 
 // NewCompactTransport returns a low-footprint HTTP transport suited for a
@@ -211,15 +212,18 @@ func NewTravelClient(lang string, fe *FEConfig) *TravelClient {
 		lang = "en"
 	}
 	var f FEConfig
+	autoFetch := false
 	if fe != nil {
 		f = *fe
 	} else {
 		f = FetchFEConfig()
+		autoFetch = true
 	}
 	return &TravelClient{
-		Lang:    strings.ToUpper(lang),
-		Config:  f,
-		BaseURL: strings.TrimRight(f.TravelAPIURL, "/"),
+		Lang:      strings.ToUpper(lang),
+		Config:    f,
+		BaseURL:   strings.TrimRight(f.TravelAPIURL, "/"),
+		autoFetch: autoFetch,
 		Client: &http.Client{
 			Timeout:   40 * time.Second,
 			Transport: NewCompactTransport(),
@@ -233,11 +237,26 @@ func (c *TravelClient) ClearStationsCache() {
 	c.stations = nil
 }
 
-func (c *TravelClient) FE() FEConfig {
-	return c.Config
+func (c *TravelClient) ensureConfig() (FEConfig, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.autoFetch && c.Config.TravelAPIKey == "" {
+		c.Config = FetchFEConfig()
+		if c.Config.TravelAPIURL != "" {
+			c.BaseURL = strings.TrimRight(c.Config.TravelAPIURL, "/")
+		}
+	}
+	return c.Config, c.BaseURL
 }
 
-func (c *TravelClient) doJSON(method, url string, payload any, out any, timeout time.Duration) error {
+func (c *TravelClient) FE() FEConfig {
+	cfg, _ := c.ensureConfig()
+	return cfg
+}
+
+func (c *TravelClient) doJSON(method, path string, payload any, out any, timeout time.Duration) error {
+	cfg, baseURL := c.ensureConfig()
+	url := baseURL + path
 	var body io.Reader
 	if payload != nil {
 		b, err := json.Marshal(payload)
@@ -250,9 +269,9 @@ func (c *TravelClient) doJSON(method, url string, payload any, out any, timeout 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-Api-Key", c.Config.TravelAPIKey)
-	req.Header.Set("x-cp-connect-id", c.Config.XCCK)
-	req.Header.Set("x-cp-connect-secret", c.Config.XCCS)
+	req.Header.Set("X-Api-Key", cfg.TravelAPIKey)
+	req.Header.Set("x-cp-connect-id", cfg.XCCK)
+	req.Header.Set("x-cp-connect-secret", cfg.XCCS)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", UA)
 	req.Header.Set("Referer", "https://www.cp.pt/")
@@ -291,7 +310,7 @@ func (c *TravelClient) Stations() ([]Station, error) {
 		return c.stations, nil
 	}
 	var list []Station
-	if err := c.doJSON(http.MethodGet, c.BaseURL+"/stations", nil, &list, 30*time.Second); err != nil {
+	if err := c.doJSON(http.MethodGet, "/stations", nil, &list, 30*time.Second); err != nil {
 		return nil, err
 	}
 	c.stations = list
@@ -390,7 +409,7 @@ func (c *TravelClient) Search(origin, destination string, day time.Time, cls, pa
 		Username:             "sivNetticket",
 	}
 	var res journeyResponse
-	if err := c.doJSON(http.MethodPost, c.BaseURL+"/journeys", body, &res, 40*time.Second); err != nil {
+	if err := c.doJSON(http.MethodPost, "/journeys", body, &res, 40*time.Second); err != nil {
 		return nil, err
 	}
 	return res.OutwardTrip, nil

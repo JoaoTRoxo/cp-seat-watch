@@ -70,6 +70,12 @@ func NewTicketing(fe cp.FEConfig, a *auth.Auth) *Ticketing {
 // Call executes an authenticated JSON request against the ticketing API and
 // returns the raw response body.
 func (t *Ticketing) Call(method, path string, body any, clientID string) (json.RawMessage, error) {
+	if t.FE.TicketingAPIKey == "" && t.BaseURL == strings.TrimRight(cp.FallbackAPI().TicketingAPIURL, "/") {
+		t.FE = cp.FetchFEConfig()
+		if t.FE.TicketingAPIURL != "" {
+			t.BaseURL = strings.TrimRight(t.FE.TicketingAPIURL, "/")
+		}
+	}
 	tok, err := t.Auth.AccessToken()
 	if err != nil {
 		return nil, err
